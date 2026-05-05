@@ -164,6 +164,11 @@ class PatientService:
                     "action_type": "staff_assignment"
                 }
             )
+
+            try:
+                broadcast_queue_snapshot(submission.id)
+            except Exception:
+                logger.debug(f"Failed to broadcast queue snapshot for submission {submission.id}")
             
             # Notify assigned staff
             NotificationService.create_notification(
