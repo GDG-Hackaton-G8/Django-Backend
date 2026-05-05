@@ -10,6 +10,7 @@ class DashboardPatientSerializer(serializers.ModelSerializer):
     wait_time_minutes = serializers.SerializerMethodField()
     sla_status = serializers.SerializerMethodField()
     reason_summary = serializers.SerializerMethodField()
+    photo_name = serializers.CharField(source="patient.profile_photo_name", allow_null=True, required=False)
 
     class Meta:
         model = PatientSubmission
@@ -22,6 +23,7 @@ class DashboardPatientSerializer(serializers.ModelSerializer):
             "condition",
             "category",
             "status",
+            "photo_name",
             "verified_by_user",
             "verified_at",
             "created_at",
@@ -98,6 +100,7 @@ class PatientDetailSerializer(serializers.ModelSerializer):
     wait_time_minutes = serializers.SerializerMethodField()
     sla_status = serializers.SerializerMethodField()
     reason_full = serializers.SerializerMethodField()
+    photo_name = serializers.CharField(source="patient.profile_photo_name", allow_null=True, required=False)
     
     class Meta:
         model = PatientSubmission
@@ -110,6 +113,7 @@ class PatientDetailSerializer(serializers.ModelSerializer):
             "condition",
             "category",
             "status",
+            "photo_name",
             "verified_by_user",
             "verified_at",
             "created_at",

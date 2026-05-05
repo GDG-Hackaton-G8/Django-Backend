@@ -2,6 +2,7 @@ import re as _re
 import json
 import uuid
 from django.core.files.storage import default_storage
+import os
 
 # New AI-based triage endpoint
 from .services.ai_service import get_triage_recommendation
