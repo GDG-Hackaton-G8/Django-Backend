@@ -17,6 +17,8 @@ from .utils import validate_profile_photo
 from triagesync_backend.apps.dashboard.services.wait_time_service import calculate_wait_time, get_sla_status
 from triagesync_backend.apps.core.serializers import ErrorResponseSerializer
 from triagesync_backend.apps.authentication.serializers import GenericProfileSerializer
+from triagesync_backend.apps.notifications.services.notification_service import NotificationService
+from triagesync_backend.apps.realtime.services.broadcast_service import broadcast_queue_snapshot
 
 import logging
 
@@ -432,6 +434,22 @@ class PatientCancelCurrentSessionView(APIView):
         submission.status = PatientSubmission.Status.CANCELED
         submission.processed_at = timezone.now()
         submission.save(update_fields=["status", "processed_at"])
+
+        try:
+            broadcast_queue_snapshot(submission.id)
+        except Exception:
+            logger.debug(f"Failed to broadcast queue snapshot for submission {submission.id}")
+
+        NotificationService.create_notification(
+            user=request.user,
+            notification_type="triage_status_change",
+            title="Triage Canceled",
+            message=f"Your triage submission #{submission.id} has been canceled.",
+            metadata={
+                "submission_id": submission.id,
+                "action_type": "patient_cancel",
+            },
+        )
 
         return Response({
             "message": "Triage canceled successfully",

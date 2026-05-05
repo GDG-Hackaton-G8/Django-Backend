@@ -2,7 +2,8 @@ import logging
 from triagesync_backend.apps.patients.models import PatientSubmission
 from django.db.models import Avg, Count, F, ExpressionWrapper, DurationField
 from django.utils import timezone
-from triagesync_backend.apps.realtime.services.broadcast_service import broadcast_status_changed
+from triagesync_backend.apps.notifications.services.notification_service import NotificationService
+from triagesync_backend.apps.realtime.services.broadcast_service import broadcast_status_changed, broadcast_queue_snapshot
 from triagesync_backend.apps.core.validators import validate_status_transition
 
 logger = logging.getLogger("dashboard.service")
@@ -105,6 +106,26 @@ def update_patient_status(patient_id, new_status):
         
         # Broadcast WebSocket event (Member 8)
         broadcast_status_changed(patient_id, new_status)
+        try:
+            broadcast_queue_snapshot(patient_id)
+        except Exception:
+            logger.debug(f"Failed to broadcast queue snapshot for patient {patient_id}")
+
+        if old_status != new_status:
+            NotificationService.create_notification(
+                user=patient.patient.user,
+                notification_type="triage_status_change",
+                title="Triage Status Updated",
+                message=f"Your triage status changed from {old_status} to {new_status}.",
+                metadata={
+                    "submission_id": patient.id,
+                    "old_status": old_status,
+                    "new_status": new_status,
+                    "priority": patient.priority,
+                    "condition": patient.condition,
+                    "action_type": "status_change",
+                },
+            )
         logger.info(f"Broadcast event sent for patient {patient_id} status change")
         
         return patient
@@ -297,6 +318,25 @@ def update_priority(patient, priority):
     # Broadcast priority update event (Member 8) - triggers queue reordering on frontend
     from triagesync_backend.apps.realtime.services.broadcast_service import broadcast_priority_update
     broadcast_priority_update(patient.id, priority, patient.urgency_score)
+    try:
+        broadcast_queue_snapshot(patient.id)
+    except Exception:
+        logger.debug(f"Failed to broadcast queue snapshot for patient {patient.id}")
+
+    if old_priority != priority:
+        NotificationService.create_notification(
+            user=patient.patient.user,
+            notification_type="priority_update",
+            title="Priority Updated",
+            message=f"Your triage priority changed from {old_priority or 'unassigned'} to {priority}.",
+            metadata={
+                "submission_id": patient.id,
+                "old_priority": old_priority,
+                "new_priority": priority,
+                "urgency_score": patient.urgency_score,
+                "action_type": "priority_update",
+            },
+        )
     logger.info(f"Broadcast priority update event for patient {patient.id}")
     
     return patient
