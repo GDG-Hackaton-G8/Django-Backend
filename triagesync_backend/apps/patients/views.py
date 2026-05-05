@@ -107,10 +107,14 @@ def _build_patient_queue_payload(patient):
     active_queue = list(_get_active_queue_queryset())
     # Pre-index active_queue for faster lookup
     active_map = {submission.id: index for index, submission in enumerate(active_queue, start=1)}
-    
+
     patient_active_submissions = [sub for sub in active_queue if sub.patient_id == patient.id]
-    
-    current_submission = patient_active_submissions[0] if patient_active_submissions else PatientSubmission.objects.filter(patient=patient).order_by("-created_at").first()
+
+    current_submission = (
+        patient_active_submissions[0]
+        if patient_active_submissions
+        else PatientSubmission.objects.filter(patient=patient).order_by("-created_at").first()
+    )
     if not current_submission:
         return {
             "current_submission": None,
@@ -128,10 +132,35 @@ def _build_patient_queue_payload(patient):
             "message": "No active queue item found",
         }
 
+    # Primary: find position from in-memory active list (fast)
     queue_position = active_map.get(current_submission.id)
+
+    # Fallback: if we expected this submission to be active but didn't find it
+    # in the in-memory list (possible race or queryset mismatch), compute the
+    # position via a DB lookup of ordered ids so we return a consistent 1-based
+    # position to the client.
+    if queue_position is None and current_submission.status in ACTIVE_QUEUE_STATUSES:
+        try:
+            ids = list(_get_active_queue_queryset().values_list("id", flat=True))
+            if current_submission.id in ids:
+                queue_position = ids.index(current_submission.id) + 1
+            else:
+                # Not found in active ids despite active status — log for diagnosis
+                logger.debug(
+                    "Active submission not found in active_queue ids (submission=%s, patient=%s)",
+                    current_submission.id,
+                    patient.id,
+                )
+        except Exception:
+            logger.exception("Failed to compute fallback queue position for submission %s", current_submission.id)
     status_summary = _build_queue_steps(current_submission.status)
     wait_time_minutes = calculate_wait_time(current_submission)
     estimated_wait_range = _estimate_wait_range_minutes(current_submission, queue_position, len(active_queue))
+
+    # Defensive: ensure a numeric position (never send 0 to the client)
+    if isinstance(queue_position, int) and queue_position <= 0:
+        logger.debug("Adjusting non-positive queue position for submission %s: %s", current_submission.id, queue_position)
+        queue_position = 1
 
     current_submission_payload = {
         "id": current_submission.id,
